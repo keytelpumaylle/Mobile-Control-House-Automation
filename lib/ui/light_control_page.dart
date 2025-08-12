@@ -6,16 +6,28 @@ class ThreeLightsControlPage extends StatefulWidget {
   _ThreeLightsControlPageState createState() => _ThreeLightsControlPageState();
 }
 
-class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with TickerProviderStateMixin {
+class _ThreeLightsControlPageState extends State<ThreeLightsControlPage>
+    with TickerProviderStateMixin {
   // ✅ URL CORRECTA ACTUALIZADA
-  final LightService _lightService = LightService(apiBaseUrl: "http://192.168.1.109:3000");
+  final LightService _lightService =
+      LightService(apiBaseUrl: "http://192.168.18.93:3001");
 
   // Estado para cada foco
   List<bool> lightsStatus = [false, false, false];
   List<bool> lightsLoading = [false, false, false];
-  List<String> lightsNames = ['Sala', 'Cocina', 'Dormitorio'];
-  List<String> roomApiNames = ['sala', 'cosina', 'dormitorio']; // ✅ Nombres exactos de tu API
-  List<String> statusMessages = ['Desconectado', 'Desconectado', 'Desconectado'];
+  List<String> lightsNames = ['sala', 'cocina', 'dormitorio'];
+
+  // Nombres exactos de tu API (importante que coincidan con los valores en 'nombreSala' de la respuesta)
+  List<String> roomApiNames = ['sala', 'cocina', 'dormitorio'];
+
+  List<String> statusMessages = [
+    'Desconectado',
+    'Desconectado',
+    'Desconectado'
+  ];
+
+  // Mapa para almacenar todos los datos de los focos
+  Map<String, dynamic> allLightsData = {};
 
   late List<AnimationController> _animationControllers;
   late List<Animation<double>> _animations;
@@ -49,12 +61,66 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
     super.dispose();
   }
 
+  // Obtener estados de todos los focos a la vez
   Future<void> getAllLightsStatus() async {
-    for (int i = 0; i < 3; i++) {
-      await getLightStatus(i);
+    // Marcar todos como cargando
+    setState(() {
+      for (int i = 0; i < 3; i++) {
+        lightsLoading[i] = true;
+        statusMessages[i] = "Obteniendo estado...";
+      }
+    });
+
+    try {
+      // Obtener todos los estados en una sola llamada
+      final data = await _lightService.getAllLightsStatus();
+
+      setState(() {
+        // Guardar los datos completos
+        allLightsData = data;
+
+        // Actualizar el estado de cada luz
+        if (data['lights'] is List) {
+          final lights = data['lights'] as List;
+
+          for (int i = 0; i < roomApiNames.length; i++) {
+            // Buscar la luz correspondiente en la lista
+            bool found = false;
+            for (var light in lights) {
+              if (light['nombreSala']?.toLowerCase() ==
+                  roomApiNames[i].toLowerCase()) {
+                lightsStatus[i] = light['estado'] == 'on';
+                statusMessages[i] = lightsStatus[i]
+                    ? "${lightsNames[i]} encendido"
+                    : "${lightsNames[i]} apagado";
+                found = true;
+                break;
+              }
+            }
+
+            if (!found) {
+              statusMessages[i] = "No se encontró ${lightsNames[i]}";
+            }
+          }
+        }
+      });
+    } catch (e) {
+      setState(() {
+        for (int i = 0; i < 3; i++) {
+          statusMessages[i] = "Error de conexión";
+        }
+      });
+      _showErrorSnackBar("No se pudo obtener el estado de los focos");
+    } finally {
+      setState(() {
+        for (int i = 0; i < 3; i++) {
+          lightsLoading[i] = false;
+        }
+      });
     }
   }
 
+  // Obtener el estado de un foco específico
   Future<void> getLightStatus(int lightIndex) async {
     setState(() {
       lightsLoading[lightIndex] = true;
@@ -62,18 +128,21 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
     });
 
     try {
-      // ✅ Usar el método actualizado con parámetros nombrados
-      final data = await _lightService.getLightStatusByRoom(roomName: roomApiNames[lightIndex]);
+      final data = await _lightService.getLightStatusByRoom(
+          roomName: roomApiNames[lightIndex]);
+
       setState(() {
-        // ✅ Verificar múltiples formatos de respuesta de la API
-        bool isOn = (data['estado'] == 'on') || (data['on'] == true) || (data['isOn'] == true);
+        // Verificar el formato 'estado' que devuelve la API
+        bool isOn = data['estado'] == 'on';
         lightsStatus[lightIndex] = isOn;
-        statusMessages[lightIndex] =
-            lightsStatus[lightIndex] ? "${lightsNames[lightIndex]} encendido" : "${lightsNames[lightIndex]} apagado";
+        statusMessages[lightIndex] = lightsStatus[lightIndex]
+            ? "${lightsNames[lightIndex]} encendido"
+            : "${lightsNames[lightIndex]} apagado";
       });
     } catch (e) {
       setState(() => statusMessages[lightIndex] = "Error de conexión");
-      _showErrorSnackBar("No se pudo obtener el estado de ${lightsNames[lightIndex]}");
+      _showErrorSnackBar(
+          "No se pudo obtener el estado de ${lightsNames[lightIndex]}");
     } finally {
       setState(() => lightsLoading[lightIndex] = false);
     }
@@ -82,32 +151,36 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
   Future<void> toggleLight(int lightIndex) async {
     setState(() {
       lightsLoading[lightIndex] = true;
-      statusMessages[lightIndex] = lightsStatus[lightIndex] ? "Apagando..." : "Encendiendo...";
+      statusMessages[lightIndex] =
+          lightsStatus[lightIndex] ? "Apagando..." : "Encendiendo...";
     });
 
     try {
-      // ✅ Usar el método actualizado con parámetros nombrados
       final data = await _lightService.toggleLightByRoom(
         roomName: roomApiNames[lightIndex],
         currentState: lightsStatus[lightIndex],
       );
 
       setState(() {
-        // ✅ Verificar múltiples formatos de respuesta de la API
-        bool isOn = (data['estado'] == 'on') || (data['on'] == true) || (data['isOn'] == true);
+        // Verificar el formato 'estado' que devuelve la API
+        bool isOn = data['estado'] == 'on';
         lightsStatus[lightIndex] = isOn;
-        statusMessages[lightIndex] =
-            lightsStatus[lightIndex] ? "${lightsNames[lightIndex]} encendido" : "${lightsNames[lightIndex]} apagado";
+        statusMessages[lightIndex] = lightsStatus[lightIndex]
+            ? "${lightsNames[lightIndex]} encendido"
+            : "${lightsNames[lightIndex]} apagado";
       });
 
-      _animationControllers[lightIndex].forward().then((_) => _animationControllers[lightIndex].reverse());
+      _animationControllers[lightIndex]
+          .forward()
+          .then((_) => _animationControllers[lightIndex].reverse());
 
       _showSuccessSnackBar(lightsStatus[lightIndex]
           ? "${lightsNames[lightIndex]} encendido exitosamente"
           : "${lightsNames[lightIndex]} apagado exitosamente");
     } catch (e) {
       setState(() => statusMessages[lightIndex] = "Error de conexión");
-      _showErrorSnackBar("No se pudo cambiar el estado de ${lightsNames[lightIndex]}");
+      _showErrorSnackBar(
+          "No se pudo cambiar el estado de ${lightsNames[lightIndex]}");
     } finally {
       setState(() => lightsLoading[lightIndex] = false);
     }
@@ -125,26 +198,19 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
     });
 
     try {
-      // ✅ Usar "todos" para controlar todos los focos
       final data = await _lightService.toggleAllLights(anyLightOn: anyLightOn);
 
-      // Actualizar el estado de todos los focos basado en la respuesta
-      setState(() {
-        // ✅ Verificar múltiples formatos de respuesta de la API
-        bool newState = (data['estado'] == 'on') || (data['on'] == true) || (data['isOn'] == true);
-        for (int i = 0; i < 3; i++) {
-          lightsStatus[i] = newState;
-          statusMessages[i] = newState ? "${lightsNames[i]} encendido" : "${lightsNames[i]} apagado";
-        }
-      });
+      // Después de cambiar todos, obtener los nuevos estados
+      await getAllLightsStatus();
 
       // Animar todos los focos
       for (var controller in _animationControllers) {
         controller.forward().then((_) => controller.reverse());
       }
 
-      _showSuccessSnackBar(
-          anyLightOn ? "Todos los focos apagados exitosamente" : "Todos los focos encendidos exitosamente");
+      _showSuccessSnackBar(anyLightOn
+          ? "Todos los focos apagados exitosamente"
+          : "Todos los focos encendidos exitosamente");
     } catch (e) {
       setState(() {
         for (int i = 0; i < 3; i++) {
@@ -163,13 +229,19 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
 
   void _showSuccessSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.green, duration: Duration(seconds: 2)),
+      SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.green,
+          duration: Duration(seconds: 2)),
     );
   }
 
   void _showErrorSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.red, duration: Duration(seconds: 3)),
+      SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.red,
+          duration: Duration(seconds: 3)),
     );
   }
 
@@ -188,10 +260,22 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
             decoration: BoxDecoration(
               color: isOn ? Colors.yellow[100] : Colors.grey[200],
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: isOn ? Colors.yellow[400]! : Colors.grey[400]!, width: 2),
+              border: Border.all(
+                  color: isOn ? Colors.yellow[400]! : Colors.grey[400]!,
+                  width: 2),
               boxShadow: isOn
-                  ? [BoxShadow(color: Colors.yellow.withOpacity(0.3), blurRadius: 15, spreadRadius: 2)]
-                  : [BoxShadow(color: Colors.grey.withOpacity(0.2), blurRadius: 5, spreadRadius: 1)],
+                  ? [
+                      BoxShadow(
+                          color: Colors.yellow.withOpacity(0.3),
+                          blurRadius: 15,
+                          spreadRadius: 2)
+                    ]
+                  : [
+                      BoxShadow(
+                          color: Colors.grey.withOpacity(0.2),
+                          blurRadius: 5,
+                          spreadRadius: 1)
+                    ],
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -247,16 +331,21 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
                   child: ElevatedButton(
                     onPressed: isLoading ? null : () => toggleLight(lightIndex),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: isOn ? Colors.red[400] : Colors.green[400],
-                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      backgroundColor:
+                          isOn ? Colors.red[400] : Colors.green[400],
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20)),
                     ),
                     child: isLoading
                         ? SizedBox(
                             width: 14,
                             height: 14,
                             child: CircularProgressIndicator(
-                                strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white)),
+                                strokeWidth: 2,
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                    Colors.white)),
                           )
                         : Row(
                             mainAxisSize: MainAxisSize.min,
@@ -271,7 +360,10 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
                               Flexible(
                                 child: Text(
                                   isOn ? 'OFF' : 'ON',
-                                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white),
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.white),
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -295,11 +387,13 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
     return Scaffold(
       backgroundColor: anyLightOn ? Colors.yellow[50] : Colors.grey[100],
       appBar: AppBar(
-        title: Text('Control de Focos', style: TextStyle(color: anyLightOn ? Colors.black : Colors.white)),
+        title: Text('Control de Focos',
+            style: TextStyle(color: anyLightOn ? Colors.black : Colors.white)),
         backgroundColor: anyLightOn ? Colors.yellow[300] : Colors.grey[800],
         actions: [
           IconButton(
-            icon: Icon(Icons.refresh, color: anyLightOn ? Colors.black : Colors.white),
+            icon: Icon(Icons.refresh,
+                color: anyLightOn ? Colors.black : Colors.white),
             onPressed: anyLoading ? null : getAllLightsStatus,
           )
         ],
@@ -355,7 +449,9 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
               decoration: BoxDecoration(
                 color: anyLightOn ? Colors.orange[100] : Colors.blue[100],
                 borderRadius: BorderRadius.circular(15),
-                border: Border.all(color: anyLightOn ? Colors.orange[300]! : Colors.blue[300]!, width: 2),
+                border: Border.all(
+                    color: anyLightOn ? Colors.orange[300]! : Colors.blue[300]!,
+                    width: 2),
               ),
               child: Column(
                 children: [
@@ -371,13 +467,18 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
                   ElevatedButton(
                     onPressed: anyLoading ? null : toggleAllLights,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: anyLightOn ? Colors.red[500] : Colors.green[500],
-                      padding: EdgeInsets.symmetric(horizontal: 40, vertical: 15),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+                      backgroundColor:
+                          anyLightOn ? Colors.red[500] : Colors.green[500],
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 40, vertical: 15),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(30)),
                     ),
                     child: anyLoading
                         ? CircularProgressIndicator(
-                            strokeWidth: 2, valueColor: AlwaysStoppedAnimation<Color>(Colors.white))
+                            strokeWidth: 2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white))
                         : Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -388,7 +489,10 @@ class _ThreeLightsControlPageState extends State<ThreeLightsControlPage> with Ti
                               SizedBox(width: 10),
                               Text(
                                 anyLightOn ? 'APAGAR TODO' : 'ENCENDER TODO',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                                style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white),
                               ),
                             ],
                           ),
